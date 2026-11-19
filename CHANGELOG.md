@@ -52,7 +52,7 @@ All notable user-visible changes are recorded here. The format follows
   ([ADR 0019](docs/adr/0019-taint-for-injection-rules.md)): nothing is reported when every value is constant
   (a `const` table name, a number made with `int()` or `parseInt()`), and a value read from a request, the
   command line, or the console is reported at high confidence. On WebGoat.NET 58 of 67 reports were constants.
-  The finding's `confidence` field can now differ from the rule's.
+  A name taken out of a request with an object pattern (`const { id } = req.query`) counts as a request value. The finding's `confidence` field can now differ from the rule's.
 - Optional AI suggestions: `siftcode scan --ai` asks the AI service named in the config's `ai` section (OpenAI-compatible
   services, including a local model, or Anthropic) for a suggestion fitted to the code around each of the most severe
   findings, and shows it marked as written by a model. Off unless `--ai` is given; the scan itself still never uses the

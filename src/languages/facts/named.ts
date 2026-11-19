@@ -121,10 +121,50 @@ function namedArgument(node: Node): { target: string; value: Node } | undefined 
   return name !== undefined && value ? { target: name, value } : undefined;
 }
 
+/** The key and the name an entry of an object pattern binds: `id` and `id`, or `name` and `label`. */
+function boundName(child: Node): { key: string; name: string } | undefined {
+  const pair = child.type === 'pair_pattern';
+  const key = pair ? child.childForFieldName('key') : child;
+  const bound = pair ? child.childForFieldName('value') : child;
+  const isName =
+    bound?.type === 'shorthand_property_identifier_pattern' || bound?.type === 'identifier';
+  return key && bound && isName ? { key: key.text, name: bound.text } : undefined;
+}
+
+/**
+ * `const { id, name: label } = source`: each name bound by an object pattern, valued as the member of
+ * the source it takes (`source.id`, `source.name`), so a name taken out of a request reads as one.
+ */
+function destructured(grammar: GrammarId, node: Node): NamedValueFact[] {
+  const pattern = node.childForFieldName('name');
+  const source = node.childForFieldName('value');
+  if (pattern?.type !== 'object_pattern' || !source) {
+    return [];
+  }
+  const from = /^[\w$.]+$/.test(source.text) ? source.text : undefined;
+  const line = node.startPosition.row + 1;
+  return pattern.namedChildren.flatMap((child) => {
+    const bound = boundName(child);
+    if (!bound) {
+      return [];
+    }
+    const value =
+      from === undefined
+        ? describeValue(grammar, source)
+        : ({ kind: 'name', text: truncate(`${from}.${bound.key}`) } as const);
+    return [{ target: bound.name, name: bound.name, value, line }];
+  });
+}
+
+const truncate = (text: string): string => text.slice(0, 300);
+
 /** Finds every place a name is given a value. */
 export function extractNamedValues(grammar: GrammarId, root: Node): NamedValueFact[] {
   const facts: NamedValueFact[] = [];
   for (const node of root.descendantsOfType([...NAMED_TYPES[grammar]])) {
+    if (grammar !== 'python' && grammar !== 'csharp' && node.type === 'variable_declarator') {
+      facts.push(...destructured(grammar, node));
+    }
     const found = nameAndValue(grammar, node);
     if (found) {
       const value = describeValue(grammar, found.value);

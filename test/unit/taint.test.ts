@@ -48,6 +48,16 @@ describe('SC-SEC-002 follows where a spliced value comes from (US-045, TD-12)', 
       'def f():\n    content = request.get_json()\n    term = content["search"]\n    cursor.execute("SELECT * FROM t WHERE n = \'%s\'" % term)\n',
     ],
     [
+      'a name destructured from the request',
+      'a.js',
+      'function f() { const { id } = req.query; db.query("SELECT * FROM t WHERE id = " + id); }',
+    ],
+    [
+      'a renamed name destructured from a request body held in a variable',
+      'a.ts',
+      'function f() { const body = req.body; const { id: key } = body; db.query(`SELECT * FROM t WHERE id = ${key}`); }',
+    ],
+    [
       'a method called on a request body held in a variable',
       'a.js',
       'function f() { const body = req.body; db.query("SELECT * FROM t WHERE id = " + body.id); }',
@@ -130,6 +140,11 @@ describe('SC-SEC-002 follows where a spliced value comes from (US-045, TD-12)', 
       'the result of a call',
       'a.js',
       'function f() { db.query("SELECT * FROM t WHERE id = " + lookup()); }',
+    ],
+    [
+      'a name destructured from something unknown',
+      'a.js',
+      'function f(options) { const { id } = options; db.query("SELECT * FROM t WHERE id = " + id); }',
     ],
     ['a field', 'a.js', 'class A { f() { db.query("SELECT * FROM t WHERE id = " + this.id); } }'],
     [

@@ -221,7 +221,12 @@ describe('named values (US-030)', () => {
       "process.env['X'] = '1';",
       ['process.env.X = string:1'],
     ],
-    ['a destructuring is not a name', 'javascript', 'const { a } = b; x += 1;', []],
+    [
+      'a destructured name takes the member of its source, and += is not a named value',
+      'javascript',
+      'const { a, c: d } = b; x += 1;',
+      ['a = name:b.a', 'd = name:b.c'],
+    ],
     [
       'a class field',
       'typescript',

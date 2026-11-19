@@ -38,7 +38,7 @@ The same for all three rules (`SC-SEC-004` asks about the text passed to `eval`,
 Recorded in TD-12:
 
 - No flow between functions or files: a parameter is `unknown` even when every caller passes a request value, and a value returned from a helper is `unknown`.
-- A destructuring or tuple assignment (`const { id } = req.query`, `a, b = f()`) and a `for` target are not recorded as values, so a name set that way and also given a constant looks constant. A name that is only set that way is `unknown`.
+- A JavaScript object pattern is read (`const { id, name: label } = req.query` gives `id` the value `req.query.id`). A tuple or array assignment (`a, b = f()`, `[a, b] = x`) and a `for` target are not recorded as values, so a name set that way and also given a constant looks constant. A name that is only set that way is `unknown`.
 - Sanitizers are limited to numeric casts. Escaping functions and allow-list checks are not recognised, so a value escaped with a library call stays `unknown` (reported as before).
 - The input sources are a list of well-known names. An object called `request` that is not a web request is read as one.
 - Branches are not told apart: `if (safe) x = "a" else x = input()` is input, which is the safe direction for a security rule.
