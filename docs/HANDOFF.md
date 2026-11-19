@@ -12,8 +12,8 @@ Pick-up-here file. Read this first, update it at the end of every session.
 - `siftcode scan` measures every cleanly parsed JS/TS, Python, and C# file (ADR 0005) and extracts
   facts: imports, member-access chains, classes with cohesion (ADR 0006), calls with the shape of
   their arguments, named values, and long strings (ADR 0007).
-- 56 rules. Documentation drift `SC-DOC-007` and `008` (ADR 0017). Metrics `SC-MET-001` to `006`; accessibility for JSX `SC-WEB-001` to `006` (ADR 0016); architecture `SC-ARC-001` and `002` (ADR 0015); design `SC-DES-001` to `005`; security
-  `SC-SEC-001` to `007` (each mapped to a CWE entry); supply chain `SC-SUP-001` to `007`;
+- 58 rules. Documentation drift `SC-DOC-007` and `008` (ADR 0017). Metrics `SC-MET-001` to `006`; accessibility for JSX `SC-WEB-001` to `006` (ADR 0016); architecture `SC-ARC-001` and `002` (ADR 0015); design `SC-DES-001` to `005`; security
+  `SC-SEC-001` to `009` (each mapped to a CWE entry); supply chain `SC-SUP-001` to `007`;
   design documentation `SC-DOC-001` to `004` (ADR 0008) and `SC-DOC-006` (files a document names that are gone; ADR 0013); testing `SC-TST-001` to `003` and resilience `SC-RES-001` to `003` (ADR 0014); licenses `SC-LIC-001` to `008` (ADR 0009); Git history `SC-HOT-001` (hotspots) and `SC-DOC-005`
   (stale design documents; ADR 0010).
   All limits are rule options. Design and
@@ -144,6 +144,7 @@ library (1,823 files, 59,000 functions) scans in about 45 s; 1,488 third-party J
 
 ## Session log (newest first)
 
+- **2026-11-19, session 2 (path traversal and SSRF):** `SC-SEC-008` and `SC-SEC-009` (ADR 0020) on top of the taint module: only values read from a request are reported, never a parameter or the command line. `taint.ts` gained `neutralizing()` (basename-style calls), `SinkOptions.requestOnly`, and path-combining pass-through. Calibrated on pygoat, NodeGoat, Express, Django, and six more; two false-positive classes found and fixed. Recall is low by design (TD-12).
 - **2026-11-19, session 1 (taint for injection rules):** `SC-SEC-002`, `SC-SEC-003`, and `SC-SEC-004` follow where a spliced value comes from within a file (`src/rules/security/taint.ts`, ADR 0019). New facts: `ValueFact.parts`, `FileFacts.appends`, `CodeUnit.parameterNames`; `RuleHit.confidence`. WebGoat.NET 67 to 9 findings (58 were `const` names); five request-fed findings in dvna, pygoat, and a Flask app are `high`; Django unchanged. Not done: flow between functions, other sinks (TD-12).
 - **2026-11-18, session 1 (AI suggestions):** Optional `scan --ai` (ADR 0018): `src/ai/` (redaction, endpoint safety, OpenAI-compatible and Anthropic requests, the loop), the `ai` config section, `Finding.aiSuggestion`, and display in all five formats. Tested against fakes and a local HTTP server only; no live provider was available (TD-33). Run it once with a real key before telling anyone it works with a given model.
 - **2026-11-18, session 1 (diagram drift):** `SC-DOC-007` and `SC-DOC-008` (ADR 0017): Mermaid and PlantUML boxes compared with the code's folders, files, classes, imports, and dependencies. Run on this repository they found three real stale spots in `docs/ARCHITECTURE.md` (a `repo-files` and a `suggestions` module that do not exist, and the new `shared` folder missing); the diagram was corrected and the rules are silent.

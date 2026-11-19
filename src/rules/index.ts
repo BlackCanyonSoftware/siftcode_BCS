@@ -49,6 +49,8 @@ import { commandInjection } from './security/command-injection.js';
 import { dynamicEvaluation } from './security/dynamic-evaluation.js';
 import { hardcodedCredentials } from './security/hardcoded-credentials.js';
 import { insecureDeserialization } from './security/insecure-deserialization.js';
+import { pathTraversal } from './security/path-traversal.js';
+import { requestForgery } from './security/request-forgery.js';
 import { sqlInjection } from './security/sql-injection.js';
 import { tlsVerification } from './security/tls-verification.js';
 import { weakCryptography } from './security/weak-cryptography.js';
@@ -107,6 +109,8 @@ export const ALL_RULES: readonly RuleDefinition[] = [
   weakCryptography,
   insecureDeserialization,
   tlsVerification,
+  pathTraversal,
+  requestForgery,
   missingLockfile,
   floatingVersions,
   remoteDependencies,

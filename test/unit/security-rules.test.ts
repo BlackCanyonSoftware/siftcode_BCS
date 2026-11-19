@@ -751,7 +751,7 @@ describe('SC-SEC-007 disabled certificate verification (US-030, CWE-295)', () =>
 describe('the security rules', () => {
   const security = ALL_RULES.filter((rule) => rule.meta.id.startsWith('SC-SEC-'));
 
-  it('are the seven starter rules, each mapped to a CWE entry with a link (US-030)', () => {
+  it('are the starter rules, each mapped to a CWE entry with a link (US-030)', () => {
     expect(security.map((rule) => rule.meta.id)).toEqual([
       'SC-SEC-001',
       'SC-SEC-002',
@@ -760,6 +760,8 @@ describe('the security rules', () => {
       'SC-SEC-005',
       'SC-SEC-006',
       'SC-SEC-007',
+      'SC-SEC-008',
+      'SC-SEC-009',
     ]);
     for (const { meta } of security) {
       const cweEntries = meta.standards.filter((s) => s.id?.startsWith('CWE-'));
@@ -771,18 +773,24 @@ describe('the security rules', () => {
     }
   });
 
-  it.each(['SC-SEC-002', 'SC-SEC-003', 'SC-SEC-004', 'SC-SEC-005', 'SC-SEC-006', 'SC-SEC-007'])(
-    '%s reports at warning by default and skips test code',
-    async (id) => {
-      const meta = security.find((rule) => rule.meta.id === id)?.meta;
+  it.each([
+    'SC-SEC-002',
+    'SC-SEC-003',
+    'SC-SEC-004',
+    'SC-SEC-005',
+    'SC-SEC-006',
+    'SC-SEC-007',
+    'SC-SEC-008',
+    'SC-SEC-009',
+  ])('%s reports at warning by default and skips test code', async (id) => {
+    const meta = security.find((rule) => rule.meta.id === id)?.meta;
 
-      expect(meta?.defaultSeverity).toBe('warning');
-      const messages = await messagesFor(id, {
-        'tests/a.test.js':
-          "db.query('SELECT * FROM t WHERE id=' + x); eval(x); crypto.createHash('md5'); https.request({ rejectUnauthorized: false });",
-        'test_a.py': 'import os, pickle\nos.system("ls " + d)\npickle.loads(data)\n',
-      });
-      expect(messages).toEqual([]);
-    },
-  );
+    expect(meta?.defaultSeverity).toBe('warning');
+    const messages = await messagesFor(id, {
+      'tests/a.test.js':
+        "db.query('SELECT * FROM t WHERE id=' + x); eval(x); crypto.createHash('md5'); https.request({ rejectUnauthorized: false }); fs.readFile(req.query.f, cb); fetch(req.query.u);",
+      'test_a.py': 'import os, pickle\nos.system("ls " + d)\npickle.loads(data)\n',
+    });
+    expect(messages).toEqual([]);
+  });
 });

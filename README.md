@@ -13,8 +13,8 @@ missing design documentation. For each finding it names the standard behind it a
 concrete improvement. It runs offline, and it parses your code without ever running it.
 
 > **Status: early development (Milestone 7).** The engine, configuration, and report formats
-> (terminal, JSON, Markdown, SARIF, HTML) work, with 56 rules for JavaScript/TypeScript, Python, and C#:
-> six code metrics, two architecture checks, six accessibility checks for JSX, five design heuristics, seven security checks, seven supply-chain checks,
+> (terminal, JSON, Markdown, SARIF, HTML) work, with 58 rules for JavaScript/TypeScript, Python, and C#:
+> six code metrics, two architecture checks, six accessibility checks for JSX, five design heuristics, nine security checks, seven supply-chain checks,
 > eight design-documentation checks (two of them compare diagrams with the code), eight license checks, three testing-readiness checks, three
 > resilience checks, and a hotspot ranking. See the [roadmap](docs/ROADMAP.md); the first release is
 > prepared in [docs/RELEASING.md](docs/RELEASING.md).
@@ -155,6 +155,8 @@ rationale, the standards behind it, and an example.
 | `SC-SEC-005` | A weak hash or cipher is used (CWE-327, CWE-328) | none | warning |
 | `SC-SEC-006` | A deserializer that can run code is used (CWE-502) | none | warning |
 | `SC-SEC-007` | Certificate verification is switched off (CWE-295) | none | warning |
+| `SC-SEC-008` | A file path comes from the request (path traversal, CWE-22); not reported for a parameter or the command line | none | warning |
+| `SC-SEC-009` | A server fetches an address that comes from the request (SSRF, CWE-918) | none | warning |
 | `SC-MET-001` | Function or method is too long | `maxLines` (50) | info |
 | `SC-MET-002` | Cyclomatic complexity is too high | `maxComplexity` (10) | warning |
 | `SC-MET-003` | Too many parameters | `maxParameters` (5) | info |

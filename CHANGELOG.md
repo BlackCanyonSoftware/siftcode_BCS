@@ -48,6 +48,10 @@ All notable user-visible changes are recorded here. The format follows
   made-up URL password in test code for a credential. C# files that end on a `#pragma` or `#region` line,
   .NET 10 file-based programs (`#:property`, `#:project`), and keys written `[type]` or `[property]` are now read
   instead of reported as not checked.
+- `SC-SEC-008` (path traversal, CWE-22) and `SC-SEC-009` (server-side request forgery, CWE-918): a file path or a fetched
+  address that is read from the request, at high confidence, in JavaScript, TypeScript, Python, and C#. Not reported
+  for a parameter, the command line, a `basename`d value, or an address with a fixed host
+  ([ADR 0020](docs/adr/0020-path-traversal-and-ssrf-rules.md)).
 - `SC-SEC-002`, `SC-SEC-003`, and `SC-SEC-004` now follow where a spliced value comes from within the file
   ([ADR 0019](docs/adr/0019-taint-for-injection-rules.md)): nothing is reported when every value is constant
   (a `const` table name, a number made with `int()` or `parseInt()`), and a value read from a request, the
