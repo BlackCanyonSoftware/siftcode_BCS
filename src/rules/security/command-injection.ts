@@ -6,6 +6,7 @@ import type {
   ValueFact,
 } from '../../languages/model/types.js';
 import { defineRule } from '../define.js';
+import type { RuleHit } from '../types.js';
 import { isTestFile } from '../shared.js';
 import {
   cheatSheet,
@@ -18,6 +19,7 @@ import {
   owaspTop10,
   plain,
 } from './shared.js';
+import { provenanceOfAll } from './taint.js';
 
 /** A command that is not fixed: built from a variable, or passed in as one. */
 function isVariable(value: ValueFact | undefined): boolean {
@@ -61,38 +63,43 @@ function isChildProcessCall(file: AnalyzedFile, call: CallFact): boolean {
   return call.receiver === '' ? bindings.includes(call.name) : bindings.includes(receiverRoot);
 }
 
-function javascriptHit(file: AnalyzedFile, call: CallFact): boolean {
+/** The command a call runs when it is built from a variable, else nothing. */
+function variableCommand(command: ValueFact | undefined): ValueFact[] {
+  return command !== undefined && isVariable(command) ? [command] : [];
+}
+
+function javascriptHit(file: AnalyzedFile, call: CallFact): ValueFact[] {
   if (!isChildProcessCall(file, call)) {
-    return false;
+    return [];
   }
   const name = plain(call.name);
   const command = firstArgument(call);
   if (name === 'exec' || name === 'execsync') {
-    return isVariable(command);
+    return variableCommand(command);
   }
   const spawns = ['spawn', 'spawnsync', 'execfile', 'execfilesync'].includes(name);
-  return spawns && isTrue(optionsEntry(call, 'shell')) && isVariable(command);
+  return spawns && isTrue(optionsEntry(call, 'shell')) ? variableCommand(command) : [];
 }
 
-function pythonHit(call: CallFact): boolean {
+function pythonHit(call: CallFact): ValueFact[] {
   const callee = call.callee.toLowerCase();
   if (PYTHON_SHELL_CALLS.has(callee)) {
-    return isVariable(firstArgument(call));
+    return variableCommand(firstArgument(call));
   }
-  return (
-    PYTHON_SUBPROCESS.has(callee) &&
-    isTrue(keywordArgument(call, 'shell')) &&
-    isVariable(firstArgument(call))
-  );
+  return PYTHON_SUBPROCESS.has(callee) && isTrue(keywordArgument(call, 'shell'))
+    ? variableCommand(firstArgument(call))
+    : [];
 }
 
-function csharpHit(file: AnalyzedFile, call: CallFact): boolean {
+function csharpHit(file: AnalyzedFile, call: CallFact): ValueFact[] {
   if (!importsModule(file, 'System.Diagnostics')) {
-    return false;
+    return [];
   }
   const starts =
     call.callee === 'Process.Start' || (call.isNew && call.name === 'ProcessStartInfo');
-  return starts && call.args.some((arg) => arg.value.kind === 'dynamic-string');
+  return starts
+    ? call.args.map((arg) => arg.value).filter((value) => value.kind === 'dynamic-string')
+    : [];
 }
 
 /**
@@ -107,21 +114,54 @@ function processStartInfoHits(file: AnalyzedFile) {
   if (file.grammar !== 'csharp' || !importsModule(file, 'System.Diagnostics')) {
     return [];
   }
-  const isBuilt = (entry: NamedValueFact): boolean =>
-    entry.value.kind === 'dynamic-string' ||
-    (entry.value.kind === 'name' &&
-      lastValueBefore(file, entry.value.text, entry.line)?.kind === 'dynamic-string');
+  const builtValue = (entry: NamedValueFact): ValueFact | undefined => {
+    const given =
+      entry.value.kind === 'name' ? lastValueBefore(file, entry.value.text, entry.line) : undefined;
+    return [entry.value, given].find((value) => value?.kind === 'dynamic-string');
+  };
   return file.facts.namedValues
-    .filter((entry) => isBuilt(entry) && /(?:^|\.)(?:FileName|Arguments)$/.test(entry.name))
-    .map((entry) => {
+    .filter((entry) => /(?:^|\.)(?:FileName|Arguments)$/.test(entry.name))
+    .flatMap((entry) => {
+      const value = builtValue(entry);
       const property = entry.name.split('.').pop() ?? entry.name;
-      return {
-        startLine: entry.line,
-        endLine: entry.line,
-        message: `ProcessStartInfo.${property} is built from a variable.`,
-        key: `ProcessStartInfo.${property}`,
-      };
+      return value === undefined
+        ? []
+        : hitsFor(
+            file,
+            [value],
+            entry.line,
+            `ProcessStartInfo.${property} is built from`,
+            `ProcessStartInfo.${property}`,
+          );
     });
+}
+
+/**
+ * A hit for a command made from `values`, unless every one is constant; one read from a request or
+ * from user input is a certain case.
+ */
+function hitsFor(
+  file: AnalyzedFile,
+  values: readonly ValueFact[],
+  line: number,
+  lead: string,
+  key: string,
+): RuleHit[] {
+  const provenance = provenanceOfAll(file, values, line);
+  if (values.length === 0 || provenance === 'constant') {
+    return [];
+  }
+  const source =
+    provenance === 'input' ? 'a value read from the request or from user input' : 'a variable';
+  return [
+    {
+      startLine: line,
+      endLine: line,
+      message: `${lead} ${source}.`,
+      key,
+      ...(provenance === 'input' ? { confidence: 'high' as const } : {}),
+    },
+  ];
 }
 
 export const commandInjection = defineRule({
@@ -152,22 +192,19 @@ export const commandInjection = defineRule({
       return [];
     }
     const callHits = file.facts.calls.flatMap((call) => {
-      const hit =
+      const commands =
         file.grammar === 'python'
           ? pythonHit(call)
           : file.grammar === 'csharp'
             ? csharpHit(file, call)
             : javascriptHit(file, call);
-      return hit
-        ? [
-            {
-              startLine: call.line,
-              endLine: call.line,
-              message: `${call.callee}() runs a command that is built from a variable.`,
-              key: call.callee,
-            },
-          ]
-        : [];
+      return hitsFor(
+        file,
+        commands,
+        call.line,
+        `${call.callee}() runs a command that is built from`,
+        call.callee,
+      );
     });
     return [...callHits, ...processStartInfoHits(file)];
   },

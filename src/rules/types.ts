@@ -63,6 +63,11 @@ export interface RuleHit {
    * set in the config file still wins.
    */
   readonly severity?: Severity;
+  /**
+   * Overrides the rule's confidence for this hit, for a rule that can tell a clear case from a
+   * guess (a value read from a request versus a value of unknown origin).
+   */
+  readonly confidence?: Confidence;
 }
 
 export type FileCheck = (file: AnalyzedFile) => readonly RuleHit[];

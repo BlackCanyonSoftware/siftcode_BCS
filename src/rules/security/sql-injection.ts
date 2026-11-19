@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import type { AnalyzedFile, CallFact, ValueFact } from '../../languages/model/types.js';
 import { defineRule } from '../define.js';
+import type { RuleHit } from '../types.js';
 import { isTestFile } from '../shared.js';
 import { cheatSheet, cwe, firstArgument, lastValueBefore, owaspTop10, plain } from './shared.js';
+import { type Provenance, provenanceOf } from './taint.js';
 
 /** Methods whose first argument is an SQL statement, across the common database libraries. */
 const SQL_METHODS = new Set(
@@ -70,20 +72,47 @@ function isBuiltSql(file: AnalyzedFile, value: ValueFact | undefined, line: numb
   return text?.kind === 'string' && looksLikeSql(text.text);
 }
 
-/** Whether the SQL statement passed to `call` is built from something not constant. */
-function runsBuiltSql(file: AnalyzedFile, call: CallFact): boolean {
+/**
+ * Where the built SQL statement passed to `call` gets what is spliced into it, or undefined when the
+ * statement is not built.
+ */
+function builtStatement(file: AnalyzedFile, call: CallFact): Provenance | undefined {
   const statement = firstArgument(call);
   if (!statement) {
-    return false;
+    return undefined;
   }
   if (isBuiltSql(file, statement, call.line)) {
-    return true;
+    return provenanceOf(file, statement, call.line);
   }
   // `sql = "SELECT ..." + x; cursor.execute(sql)`: look at what the variable was last given.
-  return (
-    statement.kind === 'name' &&
-    isBuiltSql(file, lastValueBefore(file, statement.text, call.line), call.line)
-  );
+  const given =
+    statement.kind === 'name' ? lastValueBefore(file, statement.text, call.line) : undefined;
+  return given && isBuiltSql(file, given, call.line)
+    ? provenanceOf(file, given, call.line)
+    : undefined;
+}
+
+/** A hit for `where`, unless everything spliced in is constant; a value from a request is certain. */
+function hitFor(
+  provenance: Provenance | undefined,
+  line: number,
+  what: string,
+  key: string,
+): RuleHit[] {
+  if (provenance === undefined || provenance === 'constant') {
+    return [];
+  }
+  const source =
+    provenance === 'input' ? 'a value read from the request or from user input' : 'a variable';
+  return [
+    {
+      startLine: line,
+      endLine: line,
+      message: `${what} an SQL statement that is built from ${source}.`,
+      key,
+      ...(provenance === 'input' ? { confidence: 'high' as const } : {}),
+    },
+  ];
 }
 
 export const sqlInjection = defineRule({
@@ -113,29 +142,22 @@ export const sqlInjection = defineRule({
     if (isTestFile(file.path)) {
       return [];
     }
-    const hits = [];
+    const hits: RuleHit[] = [];
     for (const call of file.facts.calls) {
       const isSqlCall = call.isNew
         ? COMMAND_CLASSES.has(plain(call.name))
         : SQL_METHODS.has(plain(call.name));
-      if (isSqlCall && runsBuiltSql(file, call)) {
-        hits.push({
-          startLine: call.line,
-          endLine: call.line,
-          message: `${call.callee}() runs an SQL statement that is built from a variable.`,
-          key: call.callee,
-        });
+      if (isSqlCall) {
+        hits.push(
+          ...hitFor(builtStatement(file, call), call.line, `${call.callee}() runs`, call.callee),
+        );
       }
     }
     // C#: `command.CommandText = "SELECT ... " + id;`
     for (const entry of file.facts.namedValues) {
       if (entry.name === 'CommandText' && isBuiltSql(file, entry.value, entry.line)) {
-        hits.push({
-          startLine: entry.line,
-          endLine: entry.line,
-          message: 'CommandText is set to an SQL statement that is built from a variable.',
-          key: 'CommandText',
-        });
+        const provenance = provenanceOf(file, entry.value, entry.line);
+        hits.push(...hitFor(provenance, entry.line, 'CommandText is set to', 'CommandText'));
       }
     }
     return hits;

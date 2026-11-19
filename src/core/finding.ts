@@ -57,7 +57,7 @@ export function createFinding(
   return {
     ruleId: rule.meta.id,
     severity: rule.severityOverride ?? hit.severity ?? rule.meta.defaultSeverity,
-    confidence: rule.meta.confidence,
+    confidence: hit.confidence ?? rule.meta.confidence,
     path,
     startLine: hit.startLine,
     endLine: hit.endLine,
