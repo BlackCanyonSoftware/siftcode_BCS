@@ -149,8 +149,8 @@ rationale, the standards behind it, and an example.
 | `SC-LIC-007` | A dependency's license conflicts with the project's | none | warning; info for weak copyleft |
 | `SC-LIC-008` | A dependency's license is missing, unclear, or not granted | none | info; warning if none is granted |
 | `SC-SEC-001` | A credential is written into the code (CWE-798) | `minLength` (8) | warning; error for a known key format |
-| `SC-SEC-002` | An SQL statement is built from a variable (CWE-89) | none | warning |
-| `SC-SEC-003` | An OS command is built from a variable (CWE-78) | none | warning |
+| `SC-SEC-002` | An SQL statement is built from a variable (CWE-89); not reported when every spliced value is constant, high confidence when one is read from a request | none | warning |
+| `SC-SEC-003` | An OS command is built from a variable (CWE-78); same | none | warning |
 | `SC-SEC-004` | Code is built and run at run time (CWE-95) | none | warning |
 | `SC-SEC-005` | A weak hash or cipher is used (CWE-327, CWE-328) | none | warning |
 | `SC-SEC-006` | A deserializer that can run code is used (CWE-502) | none | warning |
