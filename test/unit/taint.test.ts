@@ -232,3 +232,33 @@ describe('SC-SEC-003 follows where a command comes from (US-045, TD-12)', () => 
     expect(report).toEqual(['medium', 'os.system() runs a command that is built from a variable.']);
   });
 });
+
+describe('SC-SEC-004 follows where the code comes from (US-045, TD-12)', () => {
+  it.each<[string, string, string]>([
+    ['JavaScript, a request body', 'a.js', 'function f() { eval(req.body.code); }'],
+    [
+      'Python, a name read from the request',
+      'a.py',
+      'def f():\n    c = request.args["c"]\n    eval(c)\n',
+    ],
+    ['a function body from the command line', 'a.js', 'const f = new Function(process.argv[2]);'],
+  ])('is certain when it is read from outside: %s', async (_name, path, source) => {
+    const [report, ...rest] = await reports('SC-SEC-004', path, source);
+
+    expect(rest).toEqual([]);
+    expect(report?.[0]).toBe('high');
+    expect(report?.[1]).toContain('read from the request or from user input');
+  });
+
+  it('says nothing about code held in a name that is only ever given a constant', async () => {
+    expect(await reports('SC-SEC-004', 'a.py', 'def f():\n    c = "1 + 1"\n    eval(c)\n')).toEqual(
+      [],
+    );
+  });
+
+  it('keeps the finding, as a guess, for a parameter', async () => {
+    expect(await reports('SC-SEC-004', 'a.py', 'def f(c):\n    eval(c)\n')).toEqual([
+      ['medium', 'eval() runs code that is built at run time.'],
+    ]);
+  });
+});

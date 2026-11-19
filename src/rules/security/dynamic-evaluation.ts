@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import type { CallFact } from '../../languages/model/types.js';
+import type { CallFact, ValueFact } from '../../languages/model/types.js';
 import { defineRule } from '../define.js';
 import { isTestFile } from '../shared.js';
 import { cheatSheet, cwe, firstArgument, isConstant, owaspTop10 } from './shared.js';
+import { provenanceOf } from './taint.js';
 
 /** Calls that run text as code, by grammar family. */
 const JAVASCRIPT_EVAL = new Set(['eval', 'window.eval', 'global.eval', 'globalThis.eval']);
@@ -13,29 +14,24 @@ const PYTHON_EVAL = new Set(['eval', 'exec']);
 const CSHARP_SCRIPT = new Set(['CSharpScript.EvaluateAsync', 'CSharpScript.RunAsync']);
 
 /** `new Function(args..., body)`: the last argument is the code. */
-function isFunctionConstructor(call: CallFact): boolean {
-  const body = call.args.at(-1)?.value;
-  return call.name === 'Function' && body !== undefined && !isConstant(body);
+function functionBody(call: CallFact): ValueFact | undefined {
+  return call.name === 'Function' ? call.args.at(-1)?.value : undefined;
 }
 
-/** True when `call` is one of `names` and its first argument is not a constant. */
-function callsWithVariable(names: ReadonlySet<string>, call: CallFact): boolean {
-  const code = firstArgument(call);
-  return names.has(call.callee) && code !== undefined && !isConstant(code);
+/** The first argument of `call` when it is one of `names`. */
+function codeOf(names: ReadonlySet<string>, call: CallFact): ValueFact | undefined {
+  return names.has(call.callee) ? firstArgument(call) : undefined;
 }
 
-function evaluatesText(grammar: string, call: CallFact): boolean {
+/** The text a call runs as code, or undefined when the call does not run text. */
+function evaluatedText(grammar: string, call: CallFact): ValueFact | undefined {
   switch (grammar) {
     case 'python':
-      return callsWithVariable(PYTHON_EVAL, call);
+      return codeOf(PYTHON_EVAL, call);
     case 'csharp':
-      return callsWithVariable(CSHARP_SCRIPT, call);
+      return codeOf(CSHARP_SCRIPT, call);
     default:
-      return (
-        isFunctionConstructor(call) ||
-        callsWithVariable(JAVASCRIPT_EVAL, call) ||
-        callsWithVariable(JAVASCRIPT_VM, call)
-      );
+      return functionBody(call) ?? codeOf(JAVASCRIPT_EVAL, call) ?? codeOf(JAVASCRIPT_VM, call);
   }
 }
 
@@ -72,13 +68,23 @@ export const dynamicEvaluation = defineRule({
     if (isTestFile(file.path)) {
       return [];
     }
-    return file.facts.calls
-      .filter((call) => evaluatesText(file.grammar, call))
-      .map((call) => ({
-        startLine: call.line,
-        endLine: call.line,
-        message: `${call.isNew ? 'new ' : ''}${call.callee}() runs code that is built at run time.`,
-        key: call.callee,
-      }));
+    return file.facts.calls.flatMap((call) => {
+      const code = evaluatedText(file.grammar, call);
+      const provenance =
+        code === undefined || isConstant(code) ? 'constant' : provenanceOf(file, code, call.line);
+      const what =
+        provenance === 'input' ? 'read from the request or from user input' : 'built at run time';
+      return provenance === 'constant'
+        ? []
+        : [
+            {
+              startLine: call.line,
+              endLine: call.line,
+              message: `${call.isNew ? 'new ' : ''}${call.callee}() runs code that is ${what}.`,
+              key: call.callee,
+              ...(provenance === 'input' ? { confidence: 'high' as const } : {}),
+            },
+          ];
+    });
   },
 });

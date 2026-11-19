@@ -48,7 +48,7 @@ All notable user-visible changes are recorded here. The format follows
   made-up URL password in test code for a credential. C# files that end on a `#pragma` or `#region` line,
   .NET 10 file-based programs (`#:property`, `#:project`), and keys written `[type]` or `[property]` are now read
   instead of reported as not checked.
-- `SC-SEC-002` and `SC-SEC-003` now follow where a spliced value comes from within the file
+- `SC-SEC-002`, `SC-SEC-003`, and `SC-SEC-004` now follow where a spliced value comes from within the file
   ([ADR 0019](docs/adr/0019-taint-for-injection-rules.md)): nothing is reported when every value is constant
   (a `const` table name, a number made with `int()` or `parseInt()`), and a value read from a request, the
   command line, or the console is reported at high confidence. On WebGoat.NET 58 of 67 reports were constants.

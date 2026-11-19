@@ -1,11 +1,11 @@
-# ADR 0019: Where a spliced value comes from (SQL and command injection)
+# ADR 0019: Where a spliced value comes from (SQL, command, and code injection)
 
 - Status: accepted
 - Date: 2026-11-19
 
 ## Context
 
-`SC-SEC-002` (SQL injection) and `SC-SEC-003` (command injection) flagged any string built from a variable that reads like SQL or is run as a command. That is the pattern, not the defect: the defect needs the variable to hold something an attacker chose. On WebGoat.NET the old rules reported 67 sites, and 58 of them built a statement from a `const` table name such as `"[aspnet_Users]"` and passed every value as a parameter. At the same time a finding that names a request value cannot say so, so the reader treats a guess and a certain case alike. The roadmap listed this as TD-12 ("no taint tracking") and as the deferred taint-analysis track.
+`SC-SEC-002` (SQL injection), `SC-SEC-003` (command injection), and `SC-SEC-004` (code built at run time) flagged any string built from a variable that reads like SQL or is run as a command. That is the pattern, not the defect: the defect needs the variable to hold something an attacker chose. On WebGoat.NET the old rules reported 67 sites, and 58 of them built a statement from a `const` table name such as `"[aspnet_Users]"` and passed every value as a parameter. At the same time a finding that names a request value cannot say so, so the reader treats a guess and a certain case alike. The roadmap listed this as TD-12 ("no taint tracking") and as the deferred taint-analysis track.
 
 A data-flow engine across functions and files is a large step and would change what the scan costs. This ADR takes the part that fits the architecture (a file at a time, facts only, no new dependency) and says what it does not do.
 
@@ -22,6 +22,8 @@ For each value spliced into a built string, `src/rules/security/taint.ts` answer
 A name is followed through every value it is given in the same function (declarations, assignments, and `+=`), or in the module when the function gives it none (`TABLE = "users"`, `private const string ...`). The answer for a name is the worst of its values, so one branch that reads the request makes the name input. A parameter is `unknown` and hides a module constant of the same name. A name that is built from itself does not loop. `str()`, `.toString()`, `.strip()` and the like return what they were given.
 
 ### What the rules do with the answer
+
+The same for all three rules (`SC-SEC-004` asks about the text passed to `eval`, `exec`, `new Function`, and the like).
 
 - All spliced values `constant`: no finding. This removes the 58 false positives above.
 - Any `input`: a finding with confidence `high` and a message that says the value is read from the request or from user input. A hit can now carry its own confidence (`RuleHit.confidence`), as it could already carry its own severity.
