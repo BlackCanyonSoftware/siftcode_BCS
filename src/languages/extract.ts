@@ -50,6 +50,7 @@ export function extractUnits(grammar: GrammarId, root: Node): CodeUnit[] {
       name,
       startLine: node.startPosition.row + 1,
       endLine: node.endPosition.row + 1,
+      parameterNames: parameterNames(node),
       metrics: {
         ...buildMetrics(raw),
         parameters: countParameters(grammar, node, kind),
@@ -156,6 +157,46 @@ function isTypeOfParamsParameter(
     child.type !== 'parameter' &&
     list.fieldNameForNamedChild(index) !== 'name'
   );
+}
+
+const RECEIVER_NAMES = new Set(['self', 'cls', 'this']);
+
+/** Node types that name a variable inside a parameter, including destructured ones. */
+const NAME_NODES = ['identifier', 'shorthand_property_identifier_pattern'];
+
+/** The names one entry of a parameter list binds. */
+function namesIn(list: Node, child: Node, index: number): string[] {
+  if (NOT_PARAMETERS.has(child.type)) {
+    return [];
+  }
+  // C# `params int[] values`: the name sits loose in the list.
+  if (list.fieldNameForNamedChild(index) === 'name') {
+    return [child.text];
+  }
+  const target =
+    child.childForFieldName('pattern') ??
+    child.childForFieldName('name') ??
+    child.childForFieldName('left') ??
+    (child.type === 'typed_parameter' ? child.namedChildren[0] : undefined) ??
+    child;
+  return NAME_NODES.includes(target.type)
+    ? [target.text]
+    : target.descendantsOfType(NAME_NODES).map((node) => node.text);
+}
+
+/**
+ * The names the parameters bind, destructured ones included. Over-reporting is the safe side: a
+ * name here is one whose value comes from the caller.
+ */
+function parameterNames(unit: Node): string[] {
+  const bare = unit.childForFieldName('parameter');
+  const list = unit.childForFieldName('parameters');
+  const names = bare
+    ? [bare.text]
+    : (list?.namedChildren ?? []).flatMap((child, index) =>
+        list ? namesIn(list, child, index) : [],
+      );
+  return names.filter((name) => !RECEIVER_NAMES.has(name));
 }
 
 /** `firstOfPythonMethod` is true only for the first parameter of a method in Python. */

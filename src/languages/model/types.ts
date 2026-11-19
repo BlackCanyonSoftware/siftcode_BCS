@@ -61,6 +61,8 @@ export interface FileFacts {
   readonly calls: readonly CallFact[];
   /** Every place a name is given a value: declarations, assignments, object entries, keyword arguments. */
   readonly namedValues: readonly NamedValueFact[];
+  /** Every `name += value` in JavaScript, TypeScript, and Python (C# keeps them in `namedValues`). */
+  readonly appends: readonly NamedValueFact[];
   /** String literals of at least 16 characters (shorter ones cannot hold what rules look for). */
   readonly strings: readonly StringFact[];
   /** Comments that contain `siftcode-ignore`: the only comments any rule or the scan itself reads. */
@@ -126,6 +128,12 @@ export interface ValueFact {
   readonly text: string;
   /** Entries of an object or dictionary literal whose keys are plain names or strings. */
   readonly props?: readonly PropFact[];
+  /**
+   * For a `dynamic-string`, the source of each expression spliced into it, in order: the operands
+   * of `"a" + x`, the `{x}` of an f-string or template, the arguments of `.format` and
+   * `string.Format`. Each is truncated.
+   */
+  readonly parts?: readonly string[];
 }
 
 export interface PropFact {
@@ -239,6 +247,8 @@ export interface CodeUnit {
   readonly name: string;
   readonly startLine: number;
   readonly endLine: number;
+  /** The names its parameters bind (destructured ones included; not `self`, `cls`, `this`). */
+  readonly parameterNames: readonly string[];
   readonly metrics: UnitMetrics;
 }
 

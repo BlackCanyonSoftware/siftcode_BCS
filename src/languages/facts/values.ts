@@ -84,24 +84,39 @@ const truncate = (text: string): string =>
 
 const OTHER = (node: Node): ValueFact => ({ kind: 'other', text: truncate(node.text) });
 
-/** The full text of a string literal, without its quotes, and whether a value is spliced into it. */
-function readString(syntax: ValueSyntax, node: Node): { text: string; spliced: boolean } {
+/** The expression inside `${x}`, `{x!r:>4}`, or `{x:D2}`: the first named child of the interpolation. */
+function spliceSource(child: Node): string {
+  // C# gives the braces and the format after a colon their own nodes.
+  const expression = child.namedChildren.find((part) => !part.type.startsWith('interpolation_'));
+  return truncate(expression?.text ?? child.text);
+}
+
+/**
+ * The full text of a string literal, without its quotes, whether a value is spliced into it, and the
+ * source of each spliced expression.
+ */
+function readString(
+  syntax: ValueSyntax,
+  node: Node,
+): { text: string; spliced: boolean; expressions: string[] } {
   let text = '';
   let spliced = false;
   let hasContent = false;
+  const expressions: string[] = [];
   for (const child of node.children) {
     if (syntax.stringContent.has(child.type)) {
       text += child.text;
       hasContent = true;
     } else if (syntax.interpolations.has(child.type)) {
       spliced = true;
+      expressions.push(spliceSource(child));
     }
   }
   if (!hasContent && !spliced) {
     // `@"verbatim"` and `"""raw"""` literals have no content child: strip the quotes by hand.
     text = node.text.replace(/^[A-Za-z@$]*("""|'''|"|'|`)/, '').replace(/("""|'''|"|'|`)$/, '');
   }
-  return { text, spliced };
+  return { text, spliced, expressions };
 }
 
 /**
@@ -138,8 +153,10 @@ const DESCRIBERS: readonly Describer[] = [
     if (!syntax.strings.has(node.type)) {
       return undefined;
     }
-    const { text, spliced } = readString(syntax, node);
-    return { kind: spliced ? 'dynamic-string' : 'string', text: truncate(text) };
+    const { text, spliced, expressions } = readString(syntax, node);
+    return spliced
+      ? { kind: 'dynamic-string', text: truncate(text), parts: expressions }
+      : { kind: 'string', text: truncate(text) };
   },
   (syntax, node, depth) =>
     syntax.joined.has(node.type)
@@ -206,7 +223,9 @@ function describeBinary(syntax: ValueSyntax, node: Node, depth: number): ValueFa
   }
   const combined = combine(parts);
   // Python's `%` formats its right side into the left string, so the result is never constant.
-  return operator === '%' ? { kind: 'dynamic-string', text: combined.text } : combined;
+  return operator === '%'
+    ? { ...combined, kind: 'dynamic-string', parts: combined.parts ?? [] }
+    : combined;
 }
 
 /** Joins string parts: all constant gives a constant string, anything else a dynamic one. */
@@ -216,7 +235,18 @@ function combine(parts: readonly ValueFact[]): ValueFact {
     .filter((part) => part.kind === 'string' || part.kind === 'dynamic-string')
     .map((part) => part.text)
     .join('');
-  return { kind: constant ? 'string' : 'dynamic-string', text: truncate(fixed) };
+  const text = truncate(fixed);
+  return constant
+    ? { kind: 'string', text }
+    : { kind: 'dynamic-string', text, parts: parts.flatMap(splicedSources) };
+}
+
+/** What a part of a built string adds that is not fixed text: nothing, its own parts, or its source. */
+function splicedSources(part: ValueFact): readonly string[] {
+  if (part.kind === 'string') {
+    return [];
+  }
+  return part.kind === 'dynamic-string' ? (part.parts ?? []) : [part.text];
 }
 
 /** `"a{}".format(x)` in Python and `string.Format("a{0}", x)` in C#. */
@@ -229,12 +259,40 @@ function describeFormatCall(syntax: ValueSyntax, node: Node): ValueFact | undefi
     syntax.strings.has(receiver.type) &&
     callee?.childForFieldName('attribute')?.text === 'format'
   ) {
-    return { kind: 'dynamic-string', text: truncate(readString(syntax, receiver).text) };
+    return {
+      kind: 'dynamic-string',
+      text: truncate(readString(syntax, receiver).text),
+      parts: argumentSources(node, undefined),
+    };
   }
   const format = /^(string|String)\.Format$/.test(callee?.text ?? '')
     ? csharpFormatString(syntax, node)
     : undefined;
-  return format && { kind: 'dynamic-string', text: truncate(readString(syntax, format).text) };
+  return (
+    format && {
+      kind: 'dynamic-string',
+      text: truncate(readString(syntax, format).text),
+      parts: argumentSources(node, format),
+    }
+  );
+}
+
+/**
+ * The source of what a format call splices in: every argument except the format string, and the
+ * format provider that may come before it. A keyword argument contributes its value.
+ */
+function argumentSources(call: Node, format: Node | undefined): string[] {
+  const args = call.childForFieldName('arguments')?.namedChildren ?? [];
+  const formatAt = args.findIndex((arg) => arg.namedChildren.at(-1)?.id === format?.id);
+  return args
+    .filter((arg, index) => arg.type !== 'comment' && (format === undefined || index > formatAt))
+    .map((arg) => {
+      const inner = arg.type === 'keyword_argument' ? arg.childForFieldName('value') : arg;
+      // C# wraps each argument in an `argument` node.
+      return truncate(
+        (inner?.type === 'argument' ? inner.namedChildren.at(-1) : inner)?.text ?? '',
+      );
+    });
 }
 
 /**

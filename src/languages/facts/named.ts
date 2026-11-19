@@ -137,6 +137,34 @@ export function extractNamedValues(grammar: GrammarId, root: Node): NamedValueFa
   return facts;
 }
 
+/** Node types for `name += value`. C# is left out: its `+=` is already a named value. */
+const APPEND_TYPES: Readonly<Partial<Record<GrammarId, string>>> = {
+  javascript: 'augmented_assignment_expression',
+  typescript: 'augmented_assignment_expression',
+  tsx: 'augmented_assignment_expression',
+  python: 'augmented_assignment',
+};
+
+/** Finds every `name += value`, which adds to a string the rest of the code reads as built earlier. */
+export function extractAppends(grammar: GrammarId, root: Node): NamedValueFact[] {
+  const type = APPEND_TYPES[grammar];
+  if (type === undefined) {
+    return [];
+  }
+  const facts: NamedValueFact[] = [];
+  for (const node of root.descendantsOfType(type)) {
+    const left = node.childForFieldName('left');
+    const right = node.childForFieldName('right');
+    const target = left ? dottedName(grammar, left) : '';
+    if (right && target !== '' && node.childForFieldName('operator')?.type === '+=') {
+      const name = target.split('.').at(-1) ?? target;
+      const value = describeValue(grammar, right);
+      facts.push({ target, name, value, line: node.startPosition.row + 1 });
+    }
+  }
+  return facts;
+}
+
 /** Finds the constant string literals long enough to hold a secret or a key block. */
 export function extractStrings(grammar: GrammarId, root: Node): StringFact[] {
   const strings: StringFact[] = [];

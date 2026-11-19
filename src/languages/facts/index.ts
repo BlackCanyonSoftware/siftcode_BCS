@@ -8,7 +8,7 @@ import { extractElements } from './elements.js';
 import { extractDirectives } from './directives.js';
 import { extractImports } from './imports.js';
 import { extractNamespaces } from './namespaces.js';
-import { extractNamedValues, extractStrings } from './named.js';
+import { extractAppends, extractNamedValues, extractStrings } from './named.js';
 
 export interface ExtractedFacts {
   readonly classes: readonly ClassFact[];
@@ -27,6 +27,7 @@ export function extractFacts(grammar: GrammarId, root: Node): ExtractedFacts {
       chains: extractChains(grammar, root),
       calls: extractCalls(grammar, root),
       namedValues: extractNamedValues(grammar, root),
+      appends: extractAppends(grammar, root),
       strings: extractStrings(grammar, root),
       directives: extractDirectives(root),
       namespaces: extractNamespaces(grammar, root),
