@@ -1,10 +1,12 @@
 import type {
   AnalyzedFile,
+  CallFact,
   CodeUnit,
   NamedValueFact,
   ValueFact,
 } from '../../languages/model/types.js';
 import { enclosingUnit } from '../shared.js';
+import type { RuleHit } from '../types.js';
 
 /**
  * Where a value comes from, as far as one file shows (TD-12, ADR 0019).
@@ -16,18 +18,24 @@ import { enclosingUnit } from '../shared.js';
  */
 export type Provenance = 'constant' | 'input' | 'unknown';
 
-/** Reading from outside: request objects, command-line arguments, the console, the page address. */
-const INPUT_SOURCES = [
+/** Reading what a remote party sent: request objects, the page address, cookies. */
+const REQUEST_SOURCES = [
   /\b(?:req|request|ctx)\.(?:query|body|params|headers|cookies|args|form|values|json|get_json|GET|POST|data|files|query_params|path_params|url|path)\b/,
   /\bRequest\.(?:Query|Form|QueryString|Headers|Cookies|Params|Path|RouteValues|Body)\b/,
   /\bHttpContext\.Request\b/,
+  /\b(?:location|window\.location)\.(?:search|hash|href)\b/,
+  /\bdocument\.(?:cookie|location|URL)\b/,
+];
+
+/** What the person running the program typed: the command line and the console. */
+const LOCAL_SOURCES = [
   /\b(?:sys|process)\.argv\b/,
   /\binput\s*\(/,
   /\bConsole\.ReadLine\b/,
   /\bEnvironment\.GetCommandLineArgs\b/,
-  /\b(?:location|window\.location)\.(?:search|hash|href)\b/,
-  /\bdocument\.(?:cookie|location|URL)\b/,
 ];
+
+const INPUT_SOURCES = [...REQUEST_SOURCES, ...LOCAL_SOURCES];
 
 /** Calls whose result is a number, a boolean, or an identifier of fixed shape, whatever went in. */
 const CONSTANT_RESULT = new RegExp(
@@ -43,7 +51,8 @@ const CONSTANT_RESULT = new RegExp(
 );
 
 /** Calls that pass their text through: what comes out is as safe as what went in. */
-const PASSES_THROUGH = /^(?:str|String|repr)$/;
+const PASSES_THROUGH =
+  /^(?:str|String|repr|Path|PurePath|pathlib\.Path|(?:path|posix|win32|os\.path|Path|string)\.(?:join|resolve|normalize|Combine|Concat|Format|format))$/;
 const PASSES_THROUGH_METHOD =
   /\.(?:toString|ToString|strip|trim|Trim|lower|upper|toLowerCase|toUpperCase)$/;
 
@@ -128,6 +137,24 @@ interface Walk {
   readonly line: number;
   /** Names being resolved, so `x = x + y` does not loop. */
   readonly resolving: ReadonlySet<string>;
+  /** Calls that make any value harmless for the sink being checked (`basename` for a path). */
+  readonly neutralizers: RegExp | undefined;
+  /** What counts as input. */
+  readonly sources: readonly RegExp[];
+}
+
+/** Replaces each call to a neutralizing function, arguments included, with `0`. */
+function withoutNeutralized(walk: Walk, text: string): string {
+  const pattern = walk.neutralizers;
+  let result = text;
+  for (let match = pattern?.exec(result); match; match = pattern?.exec(result)) {
+    const end = closing(result, match.index + match[0].length - 1);
+    if (end === -1) {
+      break;
+    }
+    result = `${result.slice(0, match.index)}0${result.slice(end + 1)}`;
+  }
+  return result;
 }
 
 /** The values a name is given in the function around `line`, or in the module when the function gives it none. */
@@ -194,23 +221,23 @@ function ofReference(walk: Walk, text: string, depth: number): Provenance {
   if (IDENTIFIER.test(text)) {
     return ofName(walk, text, depth);
   }
+  const parts = elements(text);
+  if (parts.length > 1) {
+    return worst(parts.map((part) => ofText(walk, part, depth + 1)));
+  }
   // `body['id']`, `form.get('id')`, `data.id`: something taken out of a name is input if the name is.
   const base = /^([A-Za-z_$][\w$]*)\s*[.[]/.exec(text)?.[1];
-  if (base !== undefined) {
-    return ofName(walk, base, depth) === 'input' ? 'input' : 'unknown';
-  }
-  const parts = elements(text);
-  return parts.length > 1 ? worst(parts.map((part) => ofText(walk, part, depth + 1))) : 'unknown';
+  return base !== undefined && ofName(walk, base, depth) === 'input' ? 'input' : 'unknown';
 }
 
 /** One expression written as text: a number, a quoted string, a cast, a request read, or a name. */
 function ofText(walk: Walk, raw: string, depth: number): Provenance {
-  const text = raw.trim();
+  const text = withoutNeutralized(walk, raw.trim());
   const call = wholeCall(text);
   if (isFixed(text, call)) {
     return 'constant';
   }
-  if (INPUT_SOURCES.some((pattern) => pattern.test(text))) {
+  if (walk.sources.some((pattern) => pattern.test(text))) {
     return 'input';
   }
   const inner = passedThrough(call);
@@ -244,11 +271,49 @@ export function provenanceOfAll(
   return worst(values.map((value) => provenanceOf(file, value, line)));
 }
 
+/** Names of functions that make a value safe for one kind of sink: a call to one is a constant. */
+export function neutralizing(names: readonly string[]): RegExp {
+  return new RegExp(String.raw`(?:[\w$]+\.)*(?:${names.join('|')})\s*\(`);
+}
+
+/** What differs between sinks. */
+export interface SinkOptions {
+  /** Calls that make a value harmless for this sink (see {@link neutralizing}). */
+  readonly neutralizers?: RegExp;
+  /** Only what a remote party sent is input; the command line and the console are trusted. */
+  readonly requestOnly?: boolean;
+}
+
 /**
  * Where `value`, used at `line`, comes from. A name is followed through every value it is given in
  * the same function (or, when the function gives it none, in the module): the answer is the worst of
- * them, so one assignment from a request makes the name input. A parameter is unknown.
+ * them, so one assignment from a request makes the name input. A parameter is unknown. A call to a
+ * function matched by `neutralizers` (see {@link neutralizing}) counts as a constant.
  */
-export function provenanceOf(file: AnalyzedFile, value: ValueFact, line: number): Provenance {
-  return ofValue({ file, line, resolving: new Set() }, value, 0);
+export function provenanceOf(
+  file: AnalyzedFile,
+  value: ValueFact,
+  line: number,
+  options: SinkOptions = {},
+): Provenance {
+  const sources = options.requestOnly ? REQUEST_SOURCES : INPUT_SOURCES;
+  const walk = {
+    file,
+    line,
+    resolving: new Set<string>(),
+    neutralizers: options.neutralizers,
+    sources,
+  };
+  return ofValue(walk, value, 0);
+}
+
+/** The finding for a call that hands a value read from outside to a sensitive operation. */
+export function inputHit(call: CallFact, what: string): RuleHit {
+  return {
+    startLine: call.line,
+    endLine: call.line,
+    message: `${call.callee}() ${what} that is read from the request or from user input.`,
+    key: call.callee,
+    confidence: 'high',
+  };
 }
